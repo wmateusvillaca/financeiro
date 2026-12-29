@@ -278,7 +278,7 @@
   </div>
 </div>
 
-<!-- Modal: Editar Conta Fixa -->
+<!-- Modal: Editar / Pagar Conta Fixa -->
 <div id="fixModal" class="modal-bg hidden">
   <div class="modal">
     <div class="modal-h">
@@ -286,9 +286,11 @@
       <button class="icon-btn" id="fm-x" aria-label="Fechar">✕</button>
     </div>
     <input type="hidden" id="fm-id">
-    <label class="field-lbl" style="margin-top:0">Valor neste mês (R$)</label>
-    <input id="fm-val" inputmode="decimal" placeholder="0,00" style="font-size:18px">
-    <div class="fg2" style="margin-top:10px">
+    <input type="hidden" id="fm-mode" value="edit">
+    <label class="field-lbl" id="fm-vlbl" style="margin-top:0">Valor neste mês (R$)</label>
+    <input id="fm-val" inputmode="decimal" placeholder="0,00" style="font-size:20px;padding:13px">
+    <p id="fm-note" style="margin:6px 0 0;font-size:12px;color:var(--txt2);display:none"></p>
+    <div id="fm-extra" class="fg2" style="margin-top:10px">
       <div>
         <label class="field-lbl" style="margin-top:0">Dia de vencimento</label>
         <input id="fm-due" inputmode="numeric" placeholder="10">
@@ -1051,13 +1053,22 @@ $("pcm-del").addEventListener("click", ()=>{
   save(); closePayCardModal(); render(); toast("Cartão removido");
 });
 
-/* ---------- Modal: Editar Conta Fixa ---------- */
-function openFixModal(id){
+/* ---------- Modal: Editar / Pagar Conta Fixa ---------- */
+function openFixModal(id, payMode){
   const m = getMonth(S.ym);
   const item = m.fixed.find(x=>x.id===id); if(!item) return;
+  const isPay = !!payMode;
   $("fm-id").value = item.id;
-  $("fm-title").textContent = item.n;
-  $("fm-val").value = fmtInput(item.v);
+  $("fm-mode").value = isPay ? "pay" : "edit";
+  $("fm-title").textContent = isPay ? `Pagar · ${item.n}` : item.n;
+  $("fm-vlbl").textContent = isPay ? "Valor exato pago (R$)" : "Valor neste mês (R$)";
+  $("fm-val").value = isPay ? "" : fmtInput(item.v);
+  $("fm-val").placeholder = isPay ? `Previsto: ${fmtInput(item.v)}` : "0,00";
+  $("fm-note").style.display = isPay ? "block" : "none";
+  if(isPay) $("fm-note").textContent = `Valor previsto atual: ${fmt(item.v)}. O valor exato informado atualiza o mês e a média futura.`;
+  $("fm-extra").style.display = isPay ? "none" : "grid";
+  $("fm-del").style.display = isPay ? "none" : "block";
+  $("fm-save").textContent = isPay ? "Confirmar pagamento" : "Salvar alterações";
   $("fm-due").value = item.due || 10;
   $("fm-cat").innerHTML = FIX_CATS.map(k=>`<option value="${k}" ${item.cat===k?"selected":""}>${k}</option>`).join("");
   $("fixModal").classList.remove("hidden");
@@ -1070,8 +1081,16 @@ $("fixModal").addEventListener("click", ev=>{ if(ev.target.id==="fixModal") clos
 $("fm-save").addEventListener("click", ()=>{
   const m = getMonth(S.ym);
   const item = m.fixed.find(x=>x.id===$("fm-id").value); if(!item) return;
-  item.v = parseNum($("fm-val").value);
+  const isPay = $("fm-mode").value === "pay";
+  const raw = $("fm-val").value.trim();
+  if(isPay && raw === ""){ alert("Informe o valor exato que foi pago."); return; }
+  item.v = parseNum(raw);
   item.est = false;
+  if(isPay){
+    item.paid = true;
+    save(); closeFixModal(); render(); toast(`${item.n} pago`);
+    return;
+  }
   item.due = Math.min(31, Math.max(1, parseInt($("fm-due").value)||item.due));
   item.cat = $("fm-cat").value;
   const tpl = S.tplFixed.find(x=>x.id===item.id);
@@ -1256,6 +1275,10 @@ $("app").addEventListener("click", ev=>{
   else if(act==="open-card" || act==="chk-card") openPayCardModal(b.dataset.pay);
   else if(act==="chk-fix"){
     const item = m.fixed.find(x=>x.id===b.dataset.id); if(!item) return;
+    if(!item.paid && (item.varVal || item.est)){
+      openFixModal(item.id, true);
+      return;
+    }
     item.paid = !item.paid; save(); render();
     toast(item.paid ? `${item.n} pago` : `${item.n} pendente`);
   }
